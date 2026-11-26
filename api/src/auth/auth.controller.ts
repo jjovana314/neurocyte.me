@@ -5,6 +5,7 @@ import { LoginDto } from './dtos/login.dto';
 import { ForgotPasswordDto } from './dtos/forgot-password.dto';
 import { ResetPasswordDto } from './dtos/reset-password.dto';
 import { MessageResponseDto } from './dtos/message-response.dto';
+import { RolesDto } from './dtos/roles.dto';
 
 // todo: update all any parameters and requests
 
@@ -46,7 +47,7 @@ export class AuthController {
   async getRoles(
     @Query('name') name?: string,
     @Query('actions') actions?: string[],
-  ): Promise<any> {
+  ): Promise<RolesDto> {
     return await this.authService.getRoles(name, actions);
   }
 }
