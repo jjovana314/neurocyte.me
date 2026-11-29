@@ -3,6 +3,10 @@ export interface Role {
   name: string;
 }
 
+export interface Roles {
+  roles: Role[];
+}
+
 export interface JwtPayload {
   id: number;
   email: string;

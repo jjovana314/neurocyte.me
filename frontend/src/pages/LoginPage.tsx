@@ -1,41 +1,57 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { login, register } from '../api/auth';
-import { useAuth } from '../context/AuthContext';
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { getRoles, login, register } from "../api/auth";
+import { useAuth } from "../context/AuthContext";
 
-type Mode = 'login' | 'register';
-
-const ROLES = ['Doctor', 'Support Engineer', 'admin'];
+type Mode = "login" | "register";
 
 export default function LoginPage() {
   const { setAuth } = useAuth();
   const navigate = useNavigate();
 
-  const [mode, setMode] = useState<Mode>('login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [role, setRole] = useState(ROLES[0]);
-  const [error, setError] = useState('');
+  const [mode, setMode] = useState<Mode>("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [role, setRole] = useState("");
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const {
+    data: roles = [],
+    isLoading: rolesLoading,
+    isError: rolesError,
+  } = useQuery({
+    queryKey: ["auth", "roles"],
+    queryFn: getRoles,
+    enabled: mode === "register",
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+
+  const selectedRole =
+    roles.length > 0 && roles.some((r) => r.name === role)
+      ? role
+      : (roles[0]?.name ?? "");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError('');
+    setError("");
     setLoading(true);
     try {
       const response =
-        mode === 'login'
+        mode === "login"
           ? await login(email, password)
-          : await register(email, password, firstName, lastName, role);
+          : await register(email, password, firstName, lastName, selectedRole);
       setAuth(response.accessToken);
-      navigate('/');
+      navigate("/");
     } catch (err: unknown) {
       const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        'Something went wrong. Please try again.';
-      setError(Array.isArray(msg) ? msg.join(', ') : msg);
+        (err as { response?: { data?: { message?: string } } })?.response?.data
+          ?.message || "Something went wrong. Please try again.";
+      setError(Array.isArray(msg) ? msg.join(", ") : msg);
     } finally {
       setLoading(false);
     }
@@ -47,14 +63,19 @@ export default function LoginPage() {
         <div className="login-logo">Neurocyte</div>
         <h1>Patient management for neurologists</h1>
         <p>
-          Neurocyte is a secure, role-based platform that lets neurologists manage patient
-          records, track medical and family histories of neurological conditions, and generate
-          reports — all in one place.
+          Neurocyte is a secure, role-based platform that lets neurologists
+          manage patient records, track medical and family histories of
+          neurological conditions, and generate reports — all in one place.
         </p>
         <ul className="feature-list">
           <li>Maintain complete patient histories per doctor</li>
-          <li>Record neurological disorders, medications, and diagnosis dates</li>
-          <li>Track family history of conditions like Alzheimer, Parkinson, and Epilepsy</li>
+          <li>
+            Record neurological disorders, medications, and diagnosis dates
+          </li>
+          <li>
+            Track family history of conditions like Alzheimer, Parkinson, and
+            Epilepsy
+          </li>
           <li>Export records to CSV or PDF for reporting</li>
           <li>Import patient data in bulk via CSV</li>
         </ul>
@@ -64,21 +85,29 @@ export default function LoginPage() {
         <div className="login-card">
           <div className="mode-toggle">
             <button
-              className={`mode-btn${mode === 'login' ? ' mode-active' : ''}`}
-              onClick={() => { setMode('login'); setError(''); }}
+              type="button"
+              className={`mode-btn${mode === "login" ? " mode-active" : ""}`}
+              onClick={() => {
+                setMode("login");
+                setError("");
+              }}
             >
               Sign in
             </button>
             <button
-              className={`mode-btn${mode === 'register' ? ' mode-active' : ''}`}
-              onClick={() => { setMode('register'); setError(''); }}
+              type="button"
+              className={`mode-btn${mode === "register" ? " mode-active" : ""}`}
+              onClick={() => {
+                setMode("register");
+                setError("");
+              }}
             >
               Register
             </button>
           </div>
 
           <form onSubmit={handleSubmit}>
-            {mode === 'register' && (
+            {mode === "register" && (
               <div className="form-row">
                 <div className="form-group">
                   <label htmlFor="firstName">First name</label>
@@ -125,12 +154,21 @@ export default function LoginPage() {
               />
             </div>
 
-            {mode === 'register' && (
+            {mode === "register" && (
               <div className="form-group">
                 <label htmlFor="role">Role</label>
-                <select id="role" value={role} onChange={(e) => setRole(e.target.value)}>
-                  {ROLES.map((r) => (
-                    <option key={r} value={r}>{r}</option>
+                <select
+                  id="role"
+                  value={selectedRole}
+                  disabled={rolesLoading || roles.length === 0}
+                  onChange={(e) => setRole(e.target.value)}
+                >
+                  {rolesLoading && <option value="">Loading roles...</option>}
+                  {rolesError && <option value="">Failed to load roles</option>}
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.name}>
+                      {r.name}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -138,12 +176,22 @@ export default function LoginPage() {
 
             {error && <p className="form-error">{error}</p>}
 
-            <button className="btn btn-primary btn-block" type="submit" disabled={loading}>
-              {loading ? '…' : mode === 'login' ? 'Sign in' : 'Create account'}
+            <button
+              className="btn btn-primary btn-block"
+              type="submit"
+              disabled={loading}
+            >
+              {loading ? "…" : mode === "login" ? "Sign in" : "Create account"}
             </button>
 
-            {mode === 'login' && (
-              <p style={{ marginTop: '0.75rem', fontSize: '0.875rem', textAlign: 'center' }}>
+            {mode === "login" && (
+              <p
+                style={{
+                  marginTop: "0.75rem",
+                  fontSize: "0.875rem",
+                  textAlign: "center",
+                }}
+              >
                 <Link to="/forgot-password">Forgot password?</Link>
               </p>
             )}

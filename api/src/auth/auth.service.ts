@@ -8,7 +8,6 @@ import { JwtService } from '@nestjs/jwt';
 import { normalizeEmail, UserService } from 'src/user/user.service';
 import { User } from '../user/entities/user.entity';
 import { PinoLogger } from 'nestjs-pino';
-import { IRoles } from './interfaces/roles.interface';
 import { Role } from './entites/role.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -16,6 +15,7 @@ import { UserInfo } from './interfaces/user-info.interface';
 import { config } from '../config/config';
 import type { StringValue } from 'ms';
 import { RegisterDto } from './dtos/register.dto';
+import { RolesDto } from './dtos/roles.dto';
 
 export const USER_ALREADY_EXISTS_MESSAGE =
   'User with that email already exists';
@@ -102,7 +102,7 @@ export class AuthService {
     await this.usersService.resetPassword(token, newPassword);
   }
 
-  async getRoles(name?: string, actions?: string[]): Promise<IRoles> {
+  async getRoles(name?: string, actions?: string[]): Promise<RolesDto> {
     const query = this.roleRepository.createQueryBuilder('role');
 
     if (name) {

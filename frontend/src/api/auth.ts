@@ -1,5 +1,5 @@
 import client from './client';
-import type { AuthResponse } from './types';
+import type { AuthResponse, Role, Roles } from './types';
 
 export async function forgotPassword(email: string): Promise<void> {
   await client.post('/auth/forgot-password', { email });
@@ -29,4 +29,9 @@ export async function register(
     role,
   });
   return data;
+}
+
+export async function getRoles(): Promise<Role[]> {
+  const { data } = await client.get<Roles>('/auth/roles');
+  return data.roles;
 }
