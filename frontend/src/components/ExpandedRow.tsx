@@ -1,38 +1,44 @@
-import { useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { ImportCsvResponse, Patient } from '../api/types';
-import { importNcsStudiesCsv, updatePatient } from '../api/patients';
-import { getErrorMessage } from '../api/errors';
-import { EDSS_FSS_FIELDS } from '../constants/edss';
-import EdssAssessmentForm from './EdssAssessmentForm';
-import MigraineLogForm from './MigraineLogForm';
-import SeizureLogForm from './SeizureLogForm';
-import TouretteSyndromeForm from './TouretteSyndromeForm';
-import NcsStudyForm from './NcsStudyForm';
-import MedicalHistoryForm from './MedicalHistoryForm';
-import FamilyHistoryForm from './FamilyHistoryForm';
-import NcsCsvImportResult from './NcsCsvImportResult';
+import { useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { ImportCsvResponse, Patient } from "../api/types";
+import { importNcsStudiesCsv, updatePatient } from "../api/patients";
+import { getErrorMessage } from "../api/errors";
+import { EDSS_FSS_FIELDS } from "../constants/edss";
+import EdssAssessmentForm from "./EdssAssessmentForm";
+import MigraineLogForm from "./MigraineLogForm";
+import SeizureLogForm from "./SeizureLogForm";
+import TouretteSyndromeForm from "./TouretteSyndromeForm";
+import NcsStudyForm from "./NcsStudyForm";
+import MedicalHistoryForm from "./MedicalHistoryForm";
+import FamilyHistoryForm from "./FamilyHistoryForm";
+import NcsCsvImportResult from "./NcsCsvImportResult";
 import {
   EMPTY_EDSS_FORM_STATE,
   edssFormStateToInput,
   type EdssFormState,
-} from '../utils/edssForm';
-import { MOTOR_FEATURE_OPTIONS, SEIZURE_TRIGGER_OPTIONS } from '../constants/seizure';
-import { TOURETTE_TRIGGER_OPTIONS, TYC_TYPE_OPTIONS } from '../constants/tourette';
-import { NCS_CSV_IMPORT_HINT, NCS_STUDY_TYPE_OPTIONS } from '../constants/ncs';
-import { sortNcsStudies } from '../utils/ncsStudySort';
+} from "../utils/edssForm";
+import {
+  MOTOR_FEATURE_OPTIONS,
+  SEIZURE_TRIGGER_OPTIONS,
+} from "../constants/seizure";
+import {
+  TOURETTE_TRIGGER_OPTIONS,
+  TYC_TYPE_OPTIONS,
+} from "../constants/tourette";
+import { NCS_CSV_IMPORT_HINT, NCS_STUDY_TYPE_OPTIONS } from "../constants/ncs";
+import { sortNcsStudies } from "../utils/ncsStudySort";
 
 const NCS_STUDY_TYPE_LABELS = Object.fromEntries(
   NCS_STUDY_TYPE_OPTIONS.map((opt) => [opt.value, opt.label]),
 );
 
-function ncsDiagnosisSummary(study: Patient['ncsStudies'][number]): string {
-  if (study.isNormal) return 'Normal';
+function ncsDiagnosisSummary(study: Patient["ncsStudies"][number]): string {
+  if (study.isNormal) return "Normal";
   const findings: string[] = [];
-  if (study.demyelination) findings.push('Demyelination');
-  if (study.axonalLoss) findings.push('Axonal loss');
-  if (study.conductionBlock) findings.push('Conduction block');
-  return findings.join(', ') || 'Abnormal';
+  if (study.demyelination) findings.push("Demyelination");
+  if (study.axonalLoss) findings.push("Axonal loss");
+  if (study.conductionBlock) findings.push("Conduction block");
+  return findings.join(", ") || "Abnormal";
 }
 
 const MOTOR_FEATURE_LABELS = Object.fromEntries(
@@ -48,14 +54,16 @@ const TOURETTE_TRIGGER_LABELS = Object.fromEntries(
   TOURETTE_TRIGGER_OPTIONS.map((opt) => [opt.value, opt.label]),
 );
 
-function onsetVectorLabel(onsetVector: Patient['seizureLogs'][number]['onsetVector']): string {
+function onsetVectorLabel(
+  onsetVector: Patient["seizureLogs"][number]["onsetVector"],
+): string {
   switch (onsetVector) {
-    case 'FOCAL_AWARE':
-      return 'Focal aware';
-    case 'FOCAL_IMPAIRED_AWARENESS':
-      return 'Focal impaired awareness';
-    case 'GENERALIZED':
-      return 'Generalized';
+    case "FOCAL_AWARE":
+      return "Focal aware";
+    case "FOCAL_IMPAIRED_AWARENESS":
+      return "Focal impaired awareness";
+    case "GENERALIZED":
+      return "Generalized";
     default:
       return onsetVector;
   }
@@ -67,30 +75,37 @@ interface Props {
   readOnly?: boolean;
 }
 
-function ambulationSummary(assessment: Patient['edssAssessments'][number]): string {
-  if (assessment.wheelchairBound) return 'Wheelchair-bound';
-  if (assessment.requiresBilateralAid) return 'Bilateral aid';
-  if (assessment.requiresUnilateralAid) return 'Unilateral aid';
+function ambulationSummary(
+  assessment: Patient["edssAssessments"][number],
+): string {
+  if (assessment.wheelchairBound) return "Wheelchair-bound";
+  if (assessment.requiresBilateralAid) return "Bilateral aid";
+  if (assessment.requiresUnilateralAid) return "Unilateral aid";
   if (assessment.unassistedWalkingDistanceMeters != null) {
     return `${assessment.unassistedWalkingDistanceMeters}m unaided`;
   }
-  return '—';
+  return "—";
 }
 
 export default function ExpandedRow({ patient, readOnly = false }: Props) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
-  const [notes, setNotes] = useState(patient.notes ?? '');
-  const [edssForm, setEdssForm] = useState<EdssFormState>(EMPTY_EDSS_FORM_STATE);
+  const [notes, setNotes] = useState(patient.notes ?? "");
+  const [edssForm, setEdssForm] = useState<EdssFormState>(
+    EMPTY_EDSS_FORM_STATE,
+  );
   const [addingMigraineLog, setAddingMigraineLog] = useState(false);
   const [addingSeizureLog, setAddingSeizureLog] = useState(false);
   const [addingNcsStudy, setAddingNcsStudy] = useState(false);
   const [addingTourette, setAddingTourette] = useState(false);
-  const [editingTouretteId, setEditingTouretteId] = useState<number | null>(null);
+  const [editingTouretteId, setEditingTouretteId] = useState<number | null>(
+    null,
+  );
   const [addingMedicalHistory, setAddingMedicalHistory] = useState(false);
   const [addingFamilyHistory, setAddingFamilyHistory] = useState(false);
   const ncsFileRef = useRef<HTMLInputElement>(null);
-  const [ncsImportResult, setNcsImportResult] = useState<ImportCsvResponse | null>(null);
+  const [ncsImportResult, setNcsImportResult] =
+    useState<ImportCsvResponse | null>(null);
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -102,7 +117,7 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
       return ncsFile ? importNcsStudiesCsv(patient.id, ncsFile) : null;
     },
     onSuccess: (ncsResult) => {
-      queryClient.invalidateQueries({ queryKey: ['patients'] });
+      queryClient.invalidateQueries({ queryKey: ["patients"] });
       setEdssForm(EMPTY_EDSS_FORM_STATE);
       setNcsImportResult(ncsResult);
       setEditing(false);
@@ -110,7 +125,7 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
   });
 
   function startEditing() {
-    setNotes(patient.notes ?? '');
+    setNotes(patient.notes ?? "");
     setEdssForm(EMPTY_EDSS_FORM_STATE);
     setNcsImportResult(null);
     setEditing(true);
@@ -129,21 +144,28 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
   const medical = patient.medicalHistory ?? [];
   const family = patient.familyHistory ?? [];
   const edssAssessments = [...(patient.edssAssessments ?? [])].sort(
-    (a, b) => new Date(b.assessedAt).getTime() - new Date(a.assessedAt).getTime(),
+    (a, b) =>
+      new Date(b.assessedAt).getTime() - new Date(a.assessedAt).getTime(),
   );
   const migraineLogs = [...(patient.migraineLogs ?? [])].sort(
-    (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime(),
+    (a, b) =>
+      new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime(),
   );
   const seizureLogs = [...(patient.seizureLogs ?? [])].sort(
-    (a, b) => new Date(b.ictusStart).getTime() - new Date(a.ictusStart).getTime(),
+    (a, b) =>
+      new Date(b.ictusStart).getTime() - new Date(a.ictusStart).getTime(),
   );
   const ncsStudies = sortNcsStudies(patient.ncsStudies ?? []);
   const touretteRecords = [...(patient.touretteSyndrom ?? [])].sort(
-    (a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime(),
+    (a, b) =>
+      new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime(),
   );
-  const editingTouretteRecord = touretteRecords.find((r) => r.id === editingTouretteId);
+  const editingTouretteRecord = touretteRecords.find(
+    (r) => r.id === editingTouretteId,
+  );
 
-  const hasDemographics = patient.dateOfBirth || patient.gender || patient.phone || patient.email;
+  const hasDemographics =
+    patient.dateOfBirth || patient.gender || patient.phone || patient.email;
 
   return (
     <div className="expanded-row" onClick={(e) => e.stopPropagation()}>
@@ -155,7 +177,9 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
         )}
       </div>
 
-      {!editing && ncsImportResult && <NcsCsvImportResult result={ncsImportResult} />}
+      {!editing && ncsImportResult && (
+        <NcsCsvImportResult result={ncsImportResult} />
+      )}
 
       {!readOnly && editing && (
         <div className="expanded-section">
@@ -191,8 +215,12 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
               <p className="form-error">{getErrorMessage(mutation.error)}</p>
             )}
             <div className="edit-actions">
-              <button className="btn btn-primary" type="submit" disabled={mutation.isPending}>
-                {mutation.isPending ? 'Saving…' : 'Save'}
+              <button
+                className="btn btn-primary"
+                type="submit"
+                disabled={mutation.isPending}
+              >
+                {mutation.isPending ? "Saving…" : "Save"}
               </button>
               <button
                 className="btn"
@@ -240,6 +268,11 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
       )}
 
       <div className="expanded-section">
+        <h4>Notes</h4>
+        <p>{patient.notes?.trim() ? patient.notes : "No notes available."}</p>
+      </div>
+
+      <div className="expanded-section">
         <h4>EDSS Assessments</h4>
         {edssAssessments.length === 0 ? (
           <p className="empty-note">No EDSS assessments recorded.</p>
@@ -259,13 +292,17 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
               <tbody>
                 {edssAssessments.map((assessment) => (
                   <tr key={assessment.id}>
-                    <td>{new Date(assessment.assessedAt).toLocaleDateString()}</td>
+                    <td>
+                      {new Date(assessment.assessedAt).toLocaleDateString()}
+                    </td>
                     {EDSS_FSS_FIELDS.map((field) => (
                       <td key={field.key}>{assessment[field.key]}</td>
                     ))}
                     <td>{ambulationSummary(assessment)}</td>
                     <td>
-                      <span className="edss-score-badge">{assessment.totalScore.toFixed(1)}</span>
+                      <span className="edss-score-badge">
+                        {assessment.totalScore.toFixed(1)}
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -279,7 +316,10 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
         <div className="section-header">
           <h4>Migraine Log</h4>
           {!readOnly && !addingMigraineLog && (
-            <button className="btn btn-sm" onClick={() => setAddingMigraineLog(true)}>
+            <button
+              className="btn btn-sm"
+              onClick={() => setAddingMigraineLog(true)}
+            >
               Add migraine log
             </button>
           )}
@@ -314,14 +354,20 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
                 {migraineLogs.map((log) => (
                   <tr key={log.id}>
                     <td>{new Date(log.occurredAt).toLocaleString()}</td>
-                    <td>{log.durationMinutes != null ? `${log.durationMinutes}m` : '—'}</td>
                     <td>
-                      <span className="pain-severity-badge">{log.painSeverity}/10</span>
+                      {log.durationMinutes != null
+                        ? `${log.durationMinutes}m`
+                        : "—"}
                     </td>
-                    <td>{log.auraPresent ? 'Yes' : 'No'}</td>
-                    <td>{log.triggers || '—'}</td>
-                    <td>{log.symptoms || '—'}</td>
-                    <td>{log.medicationTaken || '—'}</td>
+                    <td>
+                      <span className="pain-severity-badge">
+                        {log.painSeverity}/10
+                      </span>
+                    </td>
+                    <td>{log.auraPresent ? "Yes" : "No"}</td>
+                    <td>{log.triggers || "—"}</td>
+                    <td>{log.symptoms || "—"}</td>
+                    <td>{log.medicationTaken || "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -334,7 +380,10 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
         <div className="section-header">
           <h4>Seizure Log</h4>
           {!readOnly && !addingSeizureLog && (
-            <button className="btn btn-sm" onClick={() => setAddingSeizureLog(true)}>
+            <button
+              className="btn btn-sm"
+              onClick={() => setAddingSeizureLog(true)}
+            >
               Add seizure log
             </button>
           )}
@@ -372,18 +421,22 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
                     <td>{onsetVectorLabel(log.onsetVector)}</td>
                     <td>
                       {log.motorFeatures.length > 0
-                        ? log.motorFeatures.map((f) => MOTOR_FEATURE_LABELS[f] ?? f).join(', ')
-                        : '—'}
+                        ? log.motorFeatures
+                            .map((f) => MOTOR_FEATURE_LABELS[f] ?? f)
+                            .join(", ")
+                        : "—"}
                     </td>
                     <td>
                       {log.postictalDurationMinutes != null
                         ? `${log.postictalDurationMinutes}m`
-                        : '—'}
+                        : "—"}
                     </td>
                     <td>
                       {log.triggers.length > 0
-                        ? log.triggers.map((t) => SEIZURE_TRIGGER_LABELS[t] ?? t).join(', ')
-                        : '—'}
+                        ? log.triggers
+                            .map((t) => SEIZURE_TRIGGER_LABELS[t] ?? t)
+                            .join(", ")
+                        : "—"}
                     </td>
                   </tr>
                 ))}
@@ -397,7 +450,10 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
         <div className="section-header">
           <h4>Tourette Syndrome</h4>
           {!readOnly && !addingTourette && !editingTouretteRecord && (
-            <button className="btn btn-sm" onClick={() => setAddingTourette(true)}>
+            <button
+              className="btn btn-sm"
+              onClick={() => setAddingTourette(true)}
+            >
               Add Tourette record
             </button>
           )}
@@ -449,11 +505,13 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
                     <td>{record.premonitoryUrgeLevel}</td>
                     <td>
                       {record.triggers?.length
-                        ? record.triggers.map((t) => TOURETTE_TRIGGER_LABELS[t] ?? t).join(', ')
-                        : '—'}
+                        ? record.triggers
+                            .map((t) => TOURETTE_TRIGGER_LABELS[t] ?? t)
+                            .join(", ")
+                        : "—"}
                     </td>
-                    <td>{record.medicationTaken || '—'}</td>
-                    <td>{record.notes || '—'}</td>
+                    <td>{record.medicationTaken || "—"}</td>
+                    <td>{record.notes || "—"}</td>
                     {!readOnly && (
                       <td>
                         <button
@@ -480,7 +538,10 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
         <div className="section-header">
           <h4>Nerve Conduction Studies</h4>
           {!readOnly && !addingNcsStudy && (
-            <button className="btn btn-sm" onClick={() => setAddingNcsStudy(true)}>
+            <button
+              className="btn btn-sm"
+              onClick={() => setAddingNcsStudy(true)}
+            >
               Add NCS study
             </button>
           )}
@@ -515,20 +576,23 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
                   <tr key={study.id}>
                     <td>{new Date(study.recordedAt).toLocaleDateString()}</td>
                     <td>{study.nerveName}</td>
-                    <td>{NCS_STUDY_TYPE_LABELS[study.studyType] ?? study.studyType}</td>
+                    <td>
+                      {NCS_STUDY_TYPE_LABELS[study.studyType] ??
+                        study.studyType}
+                    </td>
                     <td>
                       {study.conductionVelocityMPerS != null
                         ? `${study.conductionVelocityMPerS} m/s`
-                        : '—'}
+                        : "—"}
                     </td>
                     <td>
                       {study.amplitudeDropPercent != null
                         ? `${study.amplitudeDropPercent}%`
-                        : '—'}
+                        : "—"}
                     </td>
                     <td>
                       <span
-                        className={`ncs-diagnosis-badge ${study.isNormal ? 'ncs-normal' : 'ncs-abnormal'}`}
+                        className={`ncs-diagnosis-badge ${study.isNormal ? "ncs-normal" : "ncs-abnormal"}`}
                         title={study.diagnosticSummary}
                       >
                         {ncsDiagnosisSummary(study)}
@@ -546,7 +610,10 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
         <div className="section-header">
           <h4>Medical History</h4>
           {!readOnly && !addingMedicalHistory && (
-            <button className="btn btn-sm" onClick={() => setAddingMedicalHistory(true)}>
+            <button
+              className="btn btn-sm"
+              onClick={() => setAddingMedicalHistory(true)}
+            >
               Add medical history
             </button>
           )}
@@ -579,12 +646,14 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
               {medical.map((h) => (
                 <tr key={h.id}>
                   <td>{h.disorder}</td>
-                  <td>{h.description || '—'}</td>
-                  <td>{h.diagnosisDate || '—'}</td>
+                  <td>{h.description || "—"}</td>
+                  <td>{h.diagnosisDate || "—"}</td>
                   <td>
-                    <span className={`severity-badge severity-${h.severity}`}>{h.severity}</span>
+                    <span className={`severity-badge severity-${h.severity}`}>
+                      {h.severity}
+                    </span>
                   </td>
-                  <td>{h.medications || '—'}</td>
+                  <td>{h.medications || "—"}</td>
                   <td>{new Date(h.recordedAt).toLocaleDateString()}</td>
                 </tr>
               ))}
@@ -597,7 +666,10 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
         <div className="section-header">
           <h4>Family History</h4>
           {!readOnly && !addingFamilyHistory && (
-            <button className="btn btn-sm" onClick={() => setAddingFamilyHistory(true)}>
+            <button
+              className="btn btn-sm"
+              onClick={() => setAddingFamilyHistory(true)}
+            >
               Add family history
             </button>
           )}
@@ -631,9 +703,11 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
                   <td>{f.diseaseType}</td>
                   <td>{f.relation}</td>
                   <td>
-                    <span className={`severity-badge severity-${f.severity}`}>{f.severity}</span>
+                    <span className={`severity-badge severity-${f.severity}`}>
+                      {f.severity}
+                    </span>
                   </td>
-                  <td>{f.notes || '—'}</td>
+                  <td>{f.notes || "—"}</td>
                   <td>{new Date(f.recordedAt).toLocaleDateString()}</td>
                 </tr>
               ))}
