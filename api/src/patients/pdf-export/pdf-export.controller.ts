@@ -6,6 +6,7 @@ import {
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { CurrentUser } from 'src/auth/decorators/current-user.decorator';
 import { JwtUser } from 'src/auth/classes/jwt-user.class';
@@ -14,6 +15,8 @@ import { PatientPdfExportService } from './patient-pdf-export.service';
 
 @Controller('pdf')
 @UseGuards(AuthGuard('jwt'))
+@ApiTags('pdf')
+@ApiBearerAuth('bearer')
 export class PdfExportController {
   constructor(
     private readonly patientPdfExportService: PatientPdfExportService,

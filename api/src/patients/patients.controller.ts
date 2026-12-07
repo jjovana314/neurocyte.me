@@ -18,6 +18,7 @@ import {
   ParseIntPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from './decorators/roles.guard';
 import { PatientsService } from './patients.service';
@@ -48,6 +49,8 @@ import { UpdateTouretteSyndromeDto } from './dtos/update-tourette-syndrome.dto';
 
 @Controller('patients')
 @UseGuards(AuthGuard('jwt'))
+@ApiTags('patients')
+@ApiBearerAuth('bearer')
 export class PatientsController {
   constructor(private readonly patientsService: PatientsService) {}
 
