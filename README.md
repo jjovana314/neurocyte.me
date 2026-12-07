@@ -113,36 +113,6 @@ Sent emails can be inspected at `http://localhost:4566/_aws/ses`. See [api/mail-
 
 ---
 
-## API Overview
-
-All `/patients`, `/pdf` and most `/user` routes require a `Bearer` JWT obtained from `/auth/login` or `/auth/register`.
-
-**Auth** (`/auth`): `POST /login`, `POST /register`, `POST /forgot-password`, `POST /reset-password`, `GET /roles`
-
-**User** (`/user`): `DELETE /:id` (admin only), `POST /:id/request-deactivation`, `GET /deactivate/:token`
-
-**Patients** (`/patients`):
-| Method & Path | Purpose |
-|---|---|
-| `POST /` | Create a patient, optionally with an initial EDSS assessment (doctors only) |
-| `GET /my-patients` | List patients (own patients for doctors, all patients for other roles) |
-| `GET /:id` | Get a patient with full history, EDSS assessments, migraine logs, seizure logs, and nerve conduction studies |
-| `PUT /:id` | Update notes, optionally adding a new EDSS assessment |
-| `DELETE /:id` | Delete a patient and all associated records |
-| `POST /:id/history` · `GET /:id/history` | Add / list medical history |
-| `POST /:id/family-history` · `GET /:id/family-history` | Add / list family history |
-| `GET /:id/edss` | List EDSS assessment history |
-| `POST /:id/migraines` · `GET /:id/migraines` | Add / list migraine log entries |
-| `POST /:id/seizures` · `GET /:id/seizures` | Add / list seizure log entries |
-| `POST /:id/ncs-studies` · `GET /:id/ncs-studies` | Add / list nerve conduction studies; on add, the raw measurements are sent to the calculator service and the derived metrics + diagnostic flags are stored (returns the updated patient) |
-| `POST /:id/ncs-studies/import` | Bulk-import nerve conduction studies for one patient from a CSV file (each row scored via the calculator service) |
-| `GET /export/csv` | Export all accessible patients + history as CSV |
-| `POST /import/csv` | Bulk-import patients + history from a CSV file |
-
-**PDF export** (`/pdf`): `GET /:patientId/export` — generate a PDF report for one patient
-
----
-
 ## Testing
 
 The backend has unit tests (Jest) for the auth, user, and patient services/controllers, plus the EDSS scoring algorithm, and a minimal end-to-end smoke test. Run them from `api/`:
