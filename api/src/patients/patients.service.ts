@@ -57,6 +57,7 @@ import {
 } from './factories/medical-record.factory';
 import { PatientRecords } from './interfaces/medical-records.interface';
 import { maskString } from './utils/masking';
+import { formatToTitleCase } from './utils/format-to-title-case';
 
 @Injectable()
 export class PatientsService implements OnModuleInit {
@@ -907,7 +908,9 @@ export class PatientsService implements OnModuleInit {
     const qb = this.patientRepository
       .createQueryBuilder('patient')
       .leftJoinAndSelect('patient.medicalHistory', 'medicalHistory')
-      .leftJoinAndSelect('patient.familyHistory', 'familyHistory');
+      .leftJoinAndSelect('patient.familyHistory', 'familyHistory')
+      .leftJoinAndSelect('patient.seizureLogs', 'seizureLogs')
+      .leftJoinAndSelect('patient.touretteSyndrom', 'touretteSyndrom');
 
     if (roleName === RoleEnum.DOCTOR) {
       qb.where('patient.doctorId = :userId', { userId });
@@ -917,8 +920,9 @@ export class PatientsService implements OnModuleInit {
     csvHeader.push(
       [
         'Patient Notes',
-        'Patient Created At',
-        'Patient Updated At',
+        'Record Created At',
+        'Record Updated At',
+        'Gender',
         'Disorder',
         'Disorder Description',
         'Diagnosis Date',
@@ -930,23 +934,48 @@ export class PatientsService implements OnModuleInit {
         'Family Severity',
         'Family Notes',
         'Family Recorded At',
+        'Onset Vector',
+        'Motor Features',
+        'Ictus Start',
+        'Ictus End',
+        'Ictus Duration (seconds)',
+        'Postictal Duration (minutes)',
+        'Triggers',
+        'Seizure Recorded At',
+        'Tourette Syndrome Tyc Type',
+        'Tourette Syndrome Recorded At',
+        'Tourette Syndrome Severity Scale',
+        'Tourette Syndrome Triggers',
+        'Tourette Syndrome Premonitory Urge Level',
+        'Tourette Syndrome Medication Taken',
       ].join(','),
     );
 
     for (const patient of patients) {
       const medicalRows = patient.medicalHistory ?? [];
       const familyRows = patient.familyHistory ?? [];
-      const maxRows = Math.max(medicalRows.length, familyRows.length, 1);
+      const seizureRows = patient.seizureLogs ?? [];
+      const touretteRows = patient.touretteSyndrom ?? [];
+      const maxRows = Math.max(
+        medicalRows.length,
+        familyRows.length,
+        seizureRows.length,
+        touretteRows.length,
+        1,
+      );
 
       for (let rowIndex = 0; rowIndex < maxRows; rowIndex++) {
         const medicalRow = medicalRows[rowIndex];
         const familyRow = familyRows[rowIndex];
+        const seizureRow = seizureRows[rowIndex];
+        const touretteRow = touretteRows[rowIndex];
         const isFirstRow = rowIndex === 0;
 
         const dataMap = {
           notes: isFirstRow ? patient.notes : '',
           createdAt: isFirstRow ? patient.createdAt : '',
           updatedAt: isFirstRow ? patient.updatedAt : '',
+          gender: patient.gender ?? '',
           disorder: medicalRow?.disorder,
           description: medicalRow?.description,
           diagnosisDate: medicalRow?.diagnosisDate,
@@ -958,6 +987,25 @@ export class PatientsService implements OnModuleInit {
           familySeverity: familyRow?.severity,
           familyNotes: familyRow?.notes,
           familyRecordedAt: familyRow?.recordedAt,
+          onsetVector: seizureRow?.onsetVector,
+          motorFeatures:
+            seizureRow?.motorFeatures?.map(formatToTitleCase).join(', ') ?? '',
+          ictusStart: seizureRow?.ictusStart ?? '',
+          ictusEnd: seizureRow?.ictusEnd ?? '',
+          ictusDuration: `${seizureRow?.ictusDurationSeconds ?? ''}`,
+          postictalDuration: `${seizureRow?.postictalDurationMinutes ?? ''}`,
+          triggers:
+            seizureRow?.triggers?.map(formatToTitleCase).join(', ') ?? '',
+          seizureRecordedAt: seizureRow?.recordedAt ?? '',
+          tyctype: touretteRow?.tycType
+            ? formatToTitleCase(touretteRow.tycType)
+            : '',
+          touretteRecordedAt: touretteRow?.recordedAt,
+          touretteSeverityScale: `${touretteRow?.severityScale ?? ''}`,
+          touretteTriggers:
+            touretteRow?.triggers?.map(formatToTitleCase).join(', ') ?? '',
+          touretteUrgeLevel: `${touretteRow?.premonitoryUrgeLevel ?? ''}`,
+          touretteMedication: touretteRow?.medicationTaken,
         };
 
         const row = Object.values(dataMap).map((v) =>
