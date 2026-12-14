@@ -1681,6 +1681,186 @@ describe('PatientsService', () => {
     });
   });
 
+  describe('exportPatientDataCsv', () => {
+    let mockQueryBuilder: {
+      leftJoinAndSelect: jest.Mock;
+      where: jest.Mock;
+      getMany: jest.Mock;
+    };
+
+    beforeEach(() => {
+      mockQueryBuilder = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([]),
+      };
+      mockPatientRepository.createQueryBuilder = jest
+        .fn()
+        .mockReturnValue(mockQueryBuilder);
+    });
+
+    it('scopes exports to the doctor for doctor role', async () => {
+      await service.exportPatientDataCsv(7, RoleEnum.DOCTOR);
+
+      expect(mockQueryBuilder.where).toHaveBeenCalledWith(
+        'patient.doctorId = :userId',
+        { userId: 7 },
+      );
+    });
+
+    it('does not add a doctor scope for a Support Engineer', async () => {
+      await service.exportPatientDataCsv(7, RoleEnum.SUPPORT_ENGINEER);
+
+      expect(mockQueryBuilder.where).not.toHaveBeenCalled();
+    });
+
+    it('returns the CSV header when no patients are found', async () => {
+      const csv = await service.exportPatientDataCsv(
+        7,
+        RoleEnum.SUPPORT_ENGINEER,
+      );
+
+      expect(csv).toContain('Patient Notes');
+      expect(csv).toContain('Tourette Syndrome Medication Taken');
+      expect(csv.split('\n')).toHaveLength(1);
+    });
+
+    it('exports patient and related record fields across aligned rows', async () => {
+      mockQueryBuilder.getMany.mockResolvedValue([
+        {
+          notes: 'Stable',
+          createdAt: new Date('2024-01-02T10:00:00.000Z'),
+          updatedAt: new Date('2024-01-03T10:00:00.000Z'),
+          gender: 'F',
+          medicalHistory: [
+            {
+              disorder: 'Epilepsy',
+              description: 'Generalized',
+              diagnosisDate: '2020-01-01',
+              severity: 'moderate',
+              medications: 'Levetiracetam',
+              recordedAt: new Date('2024-01-04T10:00:00.000Z'),
+            },
+          ],
+          familyHistory: [
+            {
+              diseaseType: 'Epilepsy',
+              relation: 'Mother',
+              severity: 'mild',
+              notes: 'Historical',
+              recordedAt: new Date('2024-01-05T10:00:00.000Z'),
+            },
+          ],
+          seizureLogs: [
+            {
+              onsetVector: 'FOCAL_AWARE',
+              motorFeatures: [MotorFeature.TONIC, MotorFeature.CLONIC],
+              ictusStart: new Date('2024-02-01T10:00:00.000Z'),
+              ictusEnd: new Date('2024-02-01T10:01:00.000Z'),
+              ictusDurationSeconds: 60,
+              postictalDurationMinutes: 15,
+              triggers: [SeizureTrigger.SLEEP_DEPRIVATION],
+              recordedAt: new Date('2024-02-02T10:00:00.000Z'),
+            },
+          ],
+          touretteSyndrom: [
+            {
+              tycType: TycType.MOTOR_COMPLEX,
+              recordedAt: new Date('2024-03-01T10:00:00.000Z'),
+              severityScale: 6,
+              triggers: [TouretteTrigger.STRESS],
+              premonitoryUrgeLevel: 4,
+              medicationTaken: 'Clonidine',
+            },
+          ],
+        },
+      ] as any);
+
+      const csv = await service.exportPatientDataCsv(7, RoleEnum.DOCTOR);
+      const row = csv.split('\n')[1];
+
+      expect(row).toContain('Stable');
+      expect(row).toContain('Epilepsy');
+      expect(row).toContain('Generalized');
+      expect(row).toContain('Tonic, Clonic');
+      expect(row).toContain('Sleep Deprivation');
+      expect(row).toContain('Motor Complex');
+      expect(row).toContain('Stress');
+      expect(row).toContain('Clonidine');
+    });
+
+    it('exports a row for seizure and Tourette records when no medical or family rows exist', async () => {
+      mockQueryBuilder.getMany.mockResolvedValue([
+        {
+          notes: 'Follow-up',
+          gender: 'M',
+          medicalHistory: [],
+          familyHistory: [],
+          seizureLogs: [
+            {
+              motorFeatures: undefined,
+              triggers: undefined,
+              ictusDurationSeconds: 30,
+            },
+          ],
+          touretteSyndrom: [
+            {
+              tycType: TycType.VOCAL_SIMPLE,
+              severityScale: 3,
+              premonitoryUrgeLevel: 2,
+              medicationTaken: 'None',
+            },
+          ],
+        },
+      ] as any);
+
+      const csv = await service.exportPatientDataCsv(
+        7,
+        RoleEnum.SUPPORT_ENGINEER,
+      );
+
+      expect(csv.split('\n')).toHaveLength(2);
+      expect(csv).toContain('Follow-up');
+      expect(csv).toContain('Vocal Simple');
+      expect(csv).toContain('None');
+    });
+
+    it('escapes commas, double quotes and newlines in CSV fields', async () => {
+      mockQueryBuilder.getMany.mockResolvedValue([
+        {
+          notes: 'Stable, monitor "care",\nnext line',
+          gender: 'F',
+          medicalHistory: [
+            {
+              disorder: 'Epilepsy',
+              description: 'A "special", type\nof seizure',
+              severity: 'mild',
+            },
+          ],
+          familyHistory: [],
+          seizureLogs: [],
+          touretteSyndrom: [],
+        },
+      ] as any);
+
+      const csv = await service.exportPatientDataCsv(
+        7,
+        RoleEnum.SUPPORT_ENGINEER,
+      );
+
+      expect(csv).toContain('"Stable, monitor ""care"",\nnext line"');
+      expect(csv).toContain('"A ""special"", type\nof seizure"');
+    });
+
+    it('logs the successful export', async () => {
+      await service.exportPatientDataCsv(12, RoleEnum.SUPPORT_ENGINEER);
+
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        'CSV exported by user 12 (role: Support Engineer)',
+      );
+    });
+  });
+
   describe('deletePatient', () => {
     const doctorId = 1;
     const patientId = 5;
