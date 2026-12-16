@@ -1,0 +1,7 @@
+Patient Name,Age,Patient Notes,Record Created At,Record Updated At,Gender,Disorder,Disorder Description,Diagnosis Date,Severity,Medications,History Recorded At,Family Disease Type,Family Relation,Family Severity,Family Notes,Family Recorded At,Onset Vector,Motor Features,Ictus Start,Ictus End,Ictus Duration (seconds),Postictal Duration (minutes),Triggers,Seizure Recorded At,Tourette Syndrome Tyc Type,Tourette Syndrome Recorded At,Tourette Syndrome Severity Scale,Tourette Syndrome Triggers,Tourette Syndrome Premonitory Urge Level,Tourette Syndrome Medication Taken
+Marko Petrovic,42,"Referred for recurrent seizures, first visit",,,M,Epilepsy,Focal seizures with impaired awareness,2021-03-14,moderate,Levetiracetam 500mg,,Epilepsy,Sibling,mild,Childhood absence epilepsy,,FOCAL_IMPAIRED_AWARENESS,"Tonic, Clonic",2026-11-02T08:15:00.000Z,2026-11-02T08:16:30.000Z,,20,"Sleep Deprivation, High Stress",,,,,,,
+,,,,,M,Hypertension,Controlled with medication,2019-07-02,mild,Amlodipine 5mg,,Stroke,Father,severe,Ischemic stroke at age 62,,GENERALIZED,,2026-11-20T21:40:00.000Z,2026-11-20T21:42:00.000Z,,,Missed Dose,,,,,,,
+Ana Jovic,18,"Motor and vocal tics since age 7.
+Tics are ""worse at school"".",,,F,,,,,,,Parkinson,Grandfather,moderate,,,,,,,,,,,Motor Complex,,6,"Stress, Fatigue",4,Clonidine 0.1mg
+,,,,,F,,,,,,,,,,,,,,,,,,,,Vocal Simple,,3,,2,
+Ivana Nikolic,63,Routine neurological check-up,,,F,Essential Tremor,Postural tremor of the right hand,2024-05-08,mild,,,,,,,,,,,,,,,,,,,,,

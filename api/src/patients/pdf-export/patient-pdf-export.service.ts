@@ -79,7 +79,14 @@ export class PatientPdfExportService {
     pdf.addInfoSection('Patient Information', [
       ['Patient ID', String(patient.id)],
       ['Patient Name', sensitive(patient.name)],
-      ['Date of Birth', patient.dateOfBirth?.toDateString() || 'N/A'],
+      // Support Engineers (researchers) see the age, never the date of birth.
+      [
+        'Date of Birth',
+        isSupportEngineer
+          ? maskString(patient.dateOfBirth ? 'hidden' : null)
+          : patient.dateOfBirth?.toDateString() || 'N/A',
+      ],
+      ['Age', patient.age != null ? String(patient.age) : 'N/A'],
       ['Gender', patient.gender || 'N/A'],
       ['Phone', sensitive(patient.phone)],
       ['Email', sensitive(patient.email)],

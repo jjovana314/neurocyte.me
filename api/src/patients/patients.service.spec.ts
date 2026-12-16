@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Brackets } from 'typeorm';
 import { PatientsService } from './patients.service';
@@ -30,6 +32,7 @@ import { CALCULATOR_SERVICE_NAME } from 'src/calculator-client/generated/calcula
 import { RoleEnum } from 'src/auth/enums/role.enum';
 import { MedicalRecordFactory } from './factories/medical-record.factory';
 import { UserNotFoundException } from 'src/common/exceptions';
+import { calculateAge } from './utils/age';
 
 describe('PatientsService', () => {
   let service: PatientsService;
@@ -226,6 +229,51 @@ describe('PatientsService', () => {
       await service.createPatient(doctorId, baseCreateDto);
 
       expect(mockEdssAssessmentRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('should calculate the age from the date of birth', async () => {
+      const result = await service.createPatient(doctorId, {
+        ...baseCreateDto,
+        dateOfBirth: '1999-01-24',
+      });
+
+      expect(result.age).toBe(calculateAge('1999-01-24'));
+    });
+
+    it('should create a patient without a date of birth', async () => {
+      const result = await service.createPatient(doctorId, {
+        ...baseCreateDto,
+        dateOfBirth: undefined,
+      });
+
+      expect(result.dateOfBirth).toBeNull();
+      expect(result.age).toBeNull();
+    });
+
+    it('should use the given age only when there is no date of birth', async () => {
+      const withoutDob = await service.createPatient(
+        doctorId,
+        { ...baseCreateDto, dateOfBirth: undefined },
+        { age: 52 },
+      );
+      const withDob = await service.createPatient(doctorId, baseCreateDto, {
+        age: 52,
+      });
+
+      expect(withoutDob.age).toBe(52);
+      expect(withDob.age).toBe(calculateAge(baseCreateDto.dateOfBirth));
+    });
+
+    it('should throw BadRequestException for an invalid age', async () => {
+      await expect(
+        service.createPatient(
+          doctorId,
+          { ...baseCreateDto, dateOfBirth: undefined },
+          { age: 200 },
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(mockPatientRepository.save).not.toHaveBeenCalled();
     });
 
     it('should throw BadRequestException when dateOfBirth is in the future', async () => {
@@ -1858,6 +1906,304 @@ describe('PatientsService', () => {
       expect(mockLogger.info).toHaveBeenCalledWith(
         'CSV exported by user 12 (role: Support Engineer)',
       );
+    });
+  });
+
+  describe('exportPatientDataCsv identity columns', () => {
+    const patient = {
+      name: 'Ana Test',
+      dateOfBirth: new Date(1990, 2, 14),
+      age: 36,
+      notes: 'Stable',
+      gender: 'F',
+      medicalHistory: [],
+      familyHistory: [],
+      seizureLogs: [],
+      touretteSyndrom: [],
+    };
+
+    beforeEach(() => {
+      mockPatientRepository.createQueryBuilder = jest.fn().mockReturnValue({
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([patient]),
+      });
+    });
+
+    it('exports name and age, but never the date of birth, for doctors', async () => {
+      const csv = await service.exportPatientDataCsv(7, RoleEnum.DOCTOR);
+      const [header, row] = csv.split('\n');
+
+      expect(header.startsWith('Patient Name,Age,Patient Notes')).toBe(true);
+      expect(header).not.toContain('Date of Birth');
+      expect(row.startsWith('Ana Test,36,Stable')).toBe(true);
+      expect(csv).not.toContain('1990');
+    });
+
+    it('exports name and age, but not the date of birth, for admins', async () => {
+      const csv = await service.exportPatientDataCsv(7, RoleEnum.ADMIN);
+      const row = csv.split('\n')[1];
+
+      expect(row.startsWith('Ana Test,36,Stable')).toBe(true);
+      expect(csv).not.toContain('1990');
+    });
+
+    it('exports the age but not the name for Support Engineers', async () => {
+      const csv = await service.exportPatientDataCsv(
+        7,
+        RoleEnum.SUPPORT_ENGINEER,
+      );
+      const row = csv.split('\n')[1];
+
+      expect(row.startsWith(',36,Stable')).toBe(true);
+      expect(csv).not.toContain('Ana Test');
+    });
+  });
+
+  describe('importCsvData', () => {
+    const doctorId = 1;
+    const mockDoctor = {
+      id: doctorId,
+      role: { id: 1, name: RoleEnum.DOCTOR },
+    } as any;
+    let nextPatientId: number;
+
+    const header =
+      'Patient Name,Age,Patient Notes,Record Created At,Record Updated At,Gender,' +
+      'Disorder,Disorder Description,Diagnosis Date,Severity,Medications,History Recorded At,' +
+      'Family Disease Type,Family Relation,Family Severity,Family Notes,Family Recorded At,' +
+      'Onset Vector,Motor Features,Ictus Start,Ictus End,Ictus Duration (seconds),' +
+      'Postictal Duration (minutes),Triggers,Seizure Recorded At,Tourette Syndrome Tyc Type,' +
+      'Tourette Syndrome Recorded At,Tourette Syndrome Severity Scale,Tourette Syndrome Triggers,' +
+      'Tourette Syndrome Premonitory Urge Level,Tourette Syndrome Medication Taken';
+    const toBuffer = (...rows: string[]) =>
+      Buffer.from([header, ...rows].join('\n'), 'utf8');
+
+    beforeEach(() => {
+      nextPatientId = 100;
+      mockUserRepository.findOne.mockResolvedValue(mockDoctor);
+      mockPatientRepository.save.mockImplementation((p) =>
+        Promise.resolve({ ...p, id: nextPatientId++ }),
+      );
+      mockPatientRepository.findOne.mockImplementation(({ where }) =>
+        Promise.resolve({ id: where.id, doctorId }),
+      );
+      mockPatientHistoryRepository.save.mockImplementation((h) =>
+        Promise.resolve({ id: 1, ...h }),
+      );
+      mockFamilyHistoryRepository.save.mockImplementation((f) =>
+        Promise.resolve({ id: 1, ...f }),
+      );
+      mockSeizureLogRepository.save.mockImplementation((s) =>
+        Promise.resolve({ id: 1, ...s }),
+      );
+      mockTouretteSyndromeRepository.save.mockImplementation((t) =>
+        Promise.resolve({ id: 1, ...t }),
+      );
+      jest.spyOn(service, 'getPatient').mockResolvedValue({} as any);
+    });
+
+    it('imports a file produced by the export (round trip)', async () => {
+      mockPatientRepository.createQueryBuilder = jest.fn().mockReturnValue({
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([
+          {
+            name: 'Ana Test',
+            dateOfBirth: new Date(1990, 2, 14),
+            notes: 'Stable, monitor "care"\nnext line',
+            createdAt: new Date('2024-01-02T10:00:00.000Z'),
+            updatedAt: new Date('2024-01-03T10:00:00.000Z'),
+            gender: 'F',
+            medicalHistory: [
+              { disorder: 'Epilepsy', severity: 'moderate' },
+              { disorder: 'Migraine', severity: 'mild' },
+            ],
+            familyHistory: [
+              { diseaseType: DiseaseType.STROKE, relation: 'Father' },
+            ],
+            seizureLogs: [
+              {
+                onsetVector: OnsetVector.FOCAL_AWARE,
+                motorFeatures: [MotorFeature.TONIC, MotorFeature.CLONIC],
+                ictusStart: new Date('2024-02-01T10:00:00.000Z'),
+                ictusEnd: new Date('2024-02-01T10:01:00.000Z'),
+                ictusDurationSeconds: 60,
+                postictalDurationMinutes: 15,
+                triggers: [SeizureTrigger.SLEEP_DEPRIVATION],
+              },
+              {
+                onsetVector: OnsetVector.GENERALIZED,
+                ictusStart: new Date('2024-03-01T10:00:00.000Z'),
+                ictusEnd: new Date('2024-03-01T10:02:00.000Z'),
+                ictusDurationSeconds: 120,
+              },
+            ],
+            touretteSyndrom: [
+              {
+                tycType: TycType.MOTOR_COMPLEX,
+                severityScale: 6,
+                premonitoryUrgeLevel: 4,
+                triggers: [TouretteTrigger.SENSORY_ENVIRONMENT],
+                medicationTaken: 'Clonidine',
+              },
+            ],
+          },
+        ]),
+      });
+      const csv = await service.exportPatientDataCsv(doctorId, RoleEnum.DOCTOR);
+
+      const result = await service.importCsvData(
+        doctorId,
+        Buffer.from(csv, 'utf8'),
+      );
+
+      expect(result).toEqual({ imported: 1, skipped: 0, errors: [] });
+      expect(mockPatientRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Ana Test',
+          gender: 'F',
+          notes: 'Stable, monitor "care"\nnext line',
+        }),
+      );
+      expect(mockPatientHistoryRepository.save).toHaveBeenCalledTimes(2);
+      expect(mockFamilyHistoryRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          patientId: 100,
+          diseaseType: DiseaseType.STROKE,
+          relation: 'Father',
+        }),
+      );
+      expect(mockSeizureLogRepository.save).toHaveBeenCalledTimes(2);
+      expect(mockSeizureLogRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          patientId: 100,
+          motorFeatures: [MotorFeature.TONIC, MotorFeature.CLONIC],
+          triggers: [SeizureTrigger.SLEEP_DEPRIVATION],
+          postictalDurationMinutes: 15,
+        }),
+      );
+      expect(mockTouretteSyndromeRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          patientId: 100,
+          tycType: TycType.MOTOR_COMPLEX,
+          severityScale: 6,
+          premonitoryUrgeLevel: 4,
+          triggers: [TouretteTrigger.SENSORY_ENVIRONMENT],
+        }),
+      );
+    });
+
+    it('imports the documented example file without errors', async () => {
+      const file = readFileSync(
+        join(__dirname, '../../patients_import_example.csv'),
+      );
+
+      const result = await service.importCsvData(doctorId, file);
+
+      expect(result).toEqual({ imported: 3, skipped: 0, errors: [] });
+      expect(mockPatientHistoryRepository.save).toHaveBeenCalledTimes(3);
+      expect(mockFamilyHistoryRepository.save).toHaveBeenCalledTimes(3);
+      expect(mockSeizureLogRepository.save).toHaveBeenCalledTimes(2);
+      expect(mockTouretteSyndromeRepository.save).toHaveBeenCalledTimes(2);
+    });
+
+    it('skips a patient that createPatient rejects, logs it and continues', async () => {
+      const result = await service.importCsvData(
+        doctorId,
+        toBuffer(
+          'Ana Test,36,First,,,F,Epilepsy',
+          'Bad Age,-4,Second,,,M,Migraine',
+          ',,,,,M,Tremor',
+          'Mia Test,,Third,,,F',
+        ),
+      );
+
+      expect(result.imported).toBe(2);
+      expect(result.skipped).toBe(1);
+      expect(result.errors).toEqual([
+        {
+          row: 3,
+          reason:
+            'Failed to create patient: age must be a whole number between 0 and 150',
+        },
+      ]);
+      // Rows of the skipped patient are not imported for anyone else.
+      expect(mockPatientHistoryRepository.save).toHaveBeenCalledTimes(1);
+      expect(mockPatientHistoryRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ disorder: 'Epilepsy' }),
+      );
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.stringContaining('skipped patient on rows 3-4 (2 rows)'),
+      );
+      expect(mockLogger.warn).not.toHaveBeenCalledWith(
+        expect.stringContaining('Bad Age'),
+      );
+    });
+
+    it('stores the age from the file and leaves the date of birth empty', async () => {
+      const result = await service.importCsvData(
+        doctorId,
+        toBuffer('Ana Test,36,First,,,F', 'Mia Test,,Second,,,F'),
+      );
+
+      expect(result).toEqual({ imported: 2, skipped: 0, errors: [] });
+      expect(mockPatientRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Ana Test',
+          age: 36,
+          dateOfBirth: null,
+        }),
+      );
+      expect(mockPatientRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Mia Test', age: null }),
+      );
+    });
+
+    it('reports a failing record without dropping the patient', async () => {
+      const result = await service.importCsvData(
+        doctorId,
+        toBuffer('Ana Test,36,First,,,F,,,,,,,Flu,Mother'),
+      );
+
+      expect(result.imported).toBe(1);
+      expect(result.skipped).toBe(0);
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0].row).toBe(2);
+      expect(result.errors[0].reason).toContain(
+        'Failed to import family history (disease: Flu)',
+      );
+    });
+
+    it('skips rows that come before any patient', async () => {
+      const result = await service.importCsvData(
+        doctorId,
+        toBuffer(',,,,,F,Epilepsy', 'Ana Test,36,First,,,F'),
+      );
+
+      expect(result.imported).toBe(1);
+      expect(result.skipped).toBe(1);
+      expect(result.errors[0].row).toBe(2);
+    });
+
+    it('reports an error for an empty CSV file', async () => {
+      const result = await service.importCsvData(doctorId, toBuffer());
+
+      expect(result).toEqual({
+        imported: 0,
+        skipped: 0,
+        errors: [{ row: 0, reason: 'CSV file is empty or has no data rows' }],
+      });
+    });
+
+    it('rejects a file whose header has no known columns', async () => {
+      const result = await service.importCsvData(
+        doctorId,
+        Buffer.from('foo,bar\n1,2', 'utf8'),
+      );
+
+      expect(result.imported).toBe(0);
+      expect(result.errors[0].reason).toContain('CSV header does not match');
     });
   });
 

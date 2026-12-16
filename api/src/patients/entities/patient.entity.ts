@@ -6,6 +6,7 @@ import {
   OneToMany,
   CreateDateColumn,
   JoinColumn,
+  AfterLoad,
 } from 'typeorm';
 import { User } from 'src/user/entities/user.entity';
 import { PatientHistory } from './patient-history.entity';
@@ -15,6 +16,7 @@ import { MigraineLog } from './migraine-log.entity';
 import { SeizureLog } from './seizure-log.entity';
 import { NcsStudy } from './ncs-study.entity';
 import { TouretteSyndrome } from './tourette-syndrome.entity';
+import { calculateAge } from '../utils/age';
 
 @Entity()
 export class Patient {
@@ -33,6 +35,11 @@ export class Patient {
 
   @Column({ nullable: true })
   dateOfBirth: Date;
+
+  // Calculated from dateOfBirth when it is known. Patients imported from CSV
+  // have no date of birth, only the age from the file. Visible to every role.
+  @Column({ type: 'int', nullable: true })
+  age: number | null;
 
   @Column({ nullable: true })
   gender: string;
@@ -79,4 +86,13 @@ export class Patient {
     (touretteSyndrom) => touretteSyndrom.patient,
   )
   touretteSyndrom: TouretteSyndrome[];
+
+  // Keep the age current: a stored age goes stale on every birthday, so it is
+  // recalculated on load whenever the date of birth is known.
+  @AfterLoad()
+  refreshAgeFromDateOfBirth(): void {
+    if (this.dateOfBirth) {
+      this.age = calculateAge(this.dateOfBirth);
+    }
+  }
 }
