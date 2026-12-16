@@ -209,7 +209,8 @@ export interface Patient {
   id: number;
   doctorId: number;
   name: string;
-  dateOfBirth: string;
+  dateOfBirth: string | null;
+  age: number | null;
   gender: string;
   phone: string | null;
   email: string | null;

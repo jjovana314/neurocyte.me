@@ -31,6 +31,7 @@ const mockPatient: Patient = {
   doctorId: 1,
   name: 'Jane Doe',
   dateOfBirth: '1990-01-01',
+  age: 36,
   gender: 'Female',
   phone: null,
   email: null,
@@ -75,6 +76,32 @@ beforeEach(() => {
   mockImportNcsStudiesCsv.mockReset();
   mockAddTouretteSyndrome.mockReset().mockResolvedValue(mockPatient);
   mockUpdateTouretteSyndrome.mockReset().mockResolvedValue(mockPatient);
+});
+
+describe('ExpandedRow demographics', () => {
+  it('shows the patient age', () => {
+    renderWithQueryClient(<ExpandedRow patient={mockPatient} />);
+
+    expect(screen.getByText('Age')).toBeInTheDocument();
+    expect(screen.getByText('36')).toBeInTheDocument();
+  });
+
+  it('shows the age in read-only mode as well', () => {
+    renderWithQueryClient(<ExpandedRow patient={mockPatient} readOnly />);
+
+    expect(screen.getByText('36')).toBeInTheDocument();
+  });
+
+  it('shows the age for imported patients without a date of birth', () => {
+    renderWithQueryClient(
+      <ExpandedRow
+        patient={{ ...mockPatient, dateOfBirth: null, age: 52 }}
+      />,
+    );
+
+    expect(screen.getByText('52')).toBeInTheDocument();
+    expect(screen.queryByText('Date of birth')).not.toBeInTheDocument();
+  });
 });
 
 describe('ExpandedRow medical history', () => {

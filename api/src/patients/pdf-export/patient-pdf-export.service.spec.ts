@@ -445,6 +445,8 @@ describe('PatientPdfExportService', () => {
         ...mockPatient,
         phone: '+381601234567',
         email: 'john@example.com',
+        dateOfBirth: new Date(1990, 2, 14),
+        age: 36,
       };
 
       it('should show patient contact details unmasked to the owning doctor', async () => {
@@ -468,6 +470,27 @@ describe('PatientPdfExportService', () => {
         expect(texts).not.toContain('John Doe');
         expect(texts).not.toContain('+381601234567');
         expect(texts).not.toContain('john@example.com');
+      });
+
+      it('should hide the date of birth but show the age for a Support Engineer', async () => {
+        mockPatientsService.getPatient.mockResolvedValue(patientWithContact);
+
+        const texts = await renderTexts(RoleEnum.SUPPORT_ENGINEER);
+
+        expect(fieldValue(texts, 'Date of Birth')).toBe('xxxxxx');
+        expect(fieldValue(texts, 'Age')).toBe('36');
+        expect(texts.join(' ')).not.toContain('1990');
+      });
+
+      it('should show the date of birth and age to the owning doctor', async () => {
+        mockPatientsService.getPatient.mockResolvedValue(patientWithContact);
+
+        const texts = await renderTexts(RoleEnum.DOCTOR);
+
+        expect(fieldValue(texts, 'Date of Birth')).toBe(
+          new Date(1990, 2, 14).toDateString(),
+        );
+        expect(fieldValue(texts, 'Age')).toBe('36');
       });
 
       it('should not mask the patient ID or doctor details for a Support Engineer', async () => {

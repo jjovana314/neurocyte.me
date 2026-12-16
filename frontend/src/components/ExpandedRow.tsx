@@ -165,7 +165,11 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
   );
 
   const hasDemographics =
-    patient.dateOfBirth || patient.gender || patient.phone || patient.email;
+    patient.age != null ||
+    patient.dateOfBirth ||
+    patient.gender ||
+    patient.phone ||
+    patient.email;
 
   return (
     <div className="expanded-row" onClick={(e) => e.stopPropagation()}>
@@ -239,6 +243,12 @@ export default function ExpandedRow({ patient, readOnly = false }: Props) {
         <div className="expanded-section">
           <h4>Demographics</h4>
           <dl className="demographics-list">
+            {patient.age != null && (
+              <>
+                <dt>Age</dt>
+                <dd>{patient.age}</dd>
+              </>
+            )}
             {patient.dateOfBirth && (
               <>
                 <dt>Date of birth</dt>

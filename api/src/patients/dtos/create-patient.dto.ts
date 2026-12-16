@@ -4,7 +4,8 @@ import { CreateSeizureLogDto } from './create-seizure-log.dto';
 
 export class CreatePatientDto {
   name: string;
-  dateOfBirth: string;
+  // Optional: patients imported from CSV only have an age.
+  dateOfBirth?: string;
   gender: string;
   phone?: string;
   email?: string;

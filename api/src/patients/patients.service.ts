@@ -26,6 +26,7 @@ import {
   CreateSeizureLogDto,
   CreateNcsStudyDto,
   ImportCsvResponseDto,
+  CsvImportErrorDto,
   UpdatePatientDto,
 } from './dtos';
 import {
@@ -58,6 +59,22 @@ import {
 import { PatientRecords } from './interfaces/medical-records.interface';
 import { maskString } from './utils/masking';
 import { formatToTitleCase } from './utils/format-to-title-case';
+import { calculateAge, isValidAge, MAX_PATIENT_AGE } from './utils/age';
+import {
+  ParsedCsvRecord,
+  ParsedCsvRow,
+} from './interfaces/parsed-csv-row.interface';
+import {
+  PATIENT_CSV_COLUMNS,
+  PATIENT_CSV_COLUMN_KEYS,
+  FIRST_ROW_PATIENT_DATA,
+  PatientCsvColumn,
+} from './utils/patient-csv-columns';
+import {
+  MotorFeature,
+  OnsetVector,
+  SeizureTrigger,
+} from './enums/seizureEnums';
 
 @Injectable()
 export class PatientsService implements OnModuleInit {
@@ -93,9 +110,13 @@ export class PatientsService implements OnModuleInit {
   }
 
   @errorHandler
+  // `options.age` is only used by the CSV import, where the file has an age
+  // but no date of birth. When a date of birth is given, the age is always
+  // calculated from it.
   async createPatient(
     doctorId: number,
     createPatientDto: CreatePatientDto,
+    options: { age?: number } = {},
   ): Promise<Patient> {
     // Verify doctor exists and has appropriate role
 
@@ -109,10 +130,14 @@ export class PatientsService implements OnModuleInit {
       throw new PatientCreateForbiddenException();
     }
     // add validation for patients
-    const dateOfBirth = dateValidation(
-      createPatientDto.dateOfBirth,
-      'dateOfBirth',
-    );
+    const dateOfBirth = createPatientDto.dateOfBirth
+      ? dateValidation(createPatientDto.dateOfBirth, 'dateOfBirth')
+      : null;
+    if (options.age !== undefined && !isValidAge(options.age)) {
+      throw new BadRequestException(
+        `age must be a whole number between 0 and ${MAX_PATIENT_AGE}`,
+      );
+    }
 
     // Build (and validate) any embedded initial records before saving the
     // patient, so an invalid one fails before persisting anything.
@@ -139,6 +164,9 @@ export class PatientsService implements OnModuleInit {
     patient.doctor = doctor;
     patient.name = createPatientDto.name;
     patient.dateOfBirth = dateOfBirth;
+    patient.age = dateOfBirth
+      ? calculateAge(dateOfBirth)
+      : (options.age ?? null);
     patient.gender = createPatientDto.gender;
     patient.phone = createPatientDto.phone || null;
     patient.email = createPatientDto.email || null;
@@ -916,40 +944,15 @@ export class PatientsService implements OnModuleInit {
       qb.where('patient.doctorId = :userId', { userId });
     }
     const patients = await qb.getMany();
-    const csvHeader: string[] = [];
-    csvHeader.push(
-      [
-        'Patient Notes',
-        'Record Created At',
-        'Record Updated At',
-        'Gender',
-        'Disorder',
-        'Disorder Description',
-        'Diagnosis Date',
-        'Severity',
-        'Medications',
-        'History Recorded At',
-        'Family Disease Type',
-        'Family Relation',
-        'Family Severity',
-        'Family Notes',
-        'Family Recorded At',
-        'Onset Vector',
-        'Motor Features',
-        'Ictus Start',
-        'Ictus End',
-        'Ictus Duration (seconds)',
-        'Postictal Duration (minutes)',
-        'Triggers',
-        'Seizure Recorded At',
-        'Tourette Syndrome Tyc Type',
-        'Tourette Syndrome Recorded At',
-        'Tourette Syndrome Severity Scale',
-        'Tourette Syndrome Triggers',
-        'Tourette Syndrome Premonitory Urge Level',
-        'Tourette Syndrome Medication Taken',
-      ].join(','),
-    );
+    // The name identifies the patient, so it is only exported for the treating
+    // doctor and for admins (who can see everything). Support Engineers
+    // (researchers) get it empty. The date of birth is never exported - only
+    // the age is.
+    const includeIdentity =
+      roleName === RoleEnum.DOCTOR || roleName === RoleEnum.ADMIN;
+    const csvLines: string[] = [
+      PATIENT_CSV_COLUMN_KEYS.map((key) => PATIENT_CSV_COLUMNS[key]).join(','),
+    ];
 
     for (const patient of patients) {
       const medicalRows = patient.medicalHistory ?? [];
@@ -970,8 +973,11 @@ export class PatientsService implements OnModuleInit {
         const seizureRow = seizureRows[rowIndex];
         const touretteRow = touretteRows[rowIndex];
         const isFirstRow = rowIndex === 0;
+        const exportIdentity = isFirstRow && includeIdentity;
 
-        const dataMap = {
+        const dataMap: Record<PatientCsvColumn, string | Date | undefined> = {
+          name: exportIdentity ? patient.name : '',
+          age: isFirstRow ? `${patient.age ?? ''}` : '',
           notes: isFirstRow ? patient.notes : '',
           createdAt: isFirstRow ? patient.createdAt : '',
           updatedAt: isFirstRow ? patient.updatedAt : '',
@@ -990,14 +996,14 @@ export class PatientsService implements OnModuleInit {
           onsetVector: seizureRow?.onsetVector,
           motorFeatures:
             seizureRow?.motorFeatures?.map(formatToTitleCase).join(', ') ?? '',
-          ictusStart: seizureRow?.ictusStart ?? '',
-          ictusEnd: seizureRow?.ictusEnd ?? '',
+          ictusStart: this.formatCsvDateTime(seizureRow?.ictusStart),
+          ictusEnd: this.formatCsvDateTime(seizureRow?.ictusEnd),
           ictusDuration: `${seizureRow?.ictusDurationSeconds ?? ''}`,
           postictalDuration: `${seizureRow?.postictalDurationMinutes ?? ''}`,
           triggers:
             seizureRow?.triggers?.map(formatToTitleCase).join(', ') ?? '',
           seizureRecordedAt: seizureRow?.recordedAt ?? '',
-          tyctype: touretteRow?.tycType
+          tycType: touretteRow?.tycType
             ? formatToTitleCase(touretteRow.tycType)
             : '',
           touretteRecordedAt: touretteRow?.recordedAt,
@@ -1008,15 +1014,15 @@ export class PatientsService implements OnModuleInit {
           touretteMedication: touretteRow?.medicationTaken,
         };
 
-        const row = Object.values(dataMap).map((v) =>
-          this.checkCsvFieldOrEscape(v ?? ''),
+        const row = PATIENT_CSV_COLUMN_KEYS.map((key) =>
+          this.checkCsvFieldOrEscape(dataMap[key] ?? ''),
         );
 
-        csvHeader.push(row.join(','));
+        csvLines.push(row.join(','));
       }
     }
 
-    const result = csvHeader.join('\n');
+    const result = csvLines.join('\n');
 
     this.logger.info(`CSV exported by user ${userId} (role: ${roleName})`);
     return result;
@@ -1031,167 +1037,331 @@ export class PatientsService implements OnModuleInit {
     return str;
   }
 
+  private formatCsvDateTime(value: Date | string | null | undefined): string {
+    if (!value) return '';
+    return value instanceof Date ? value.toISOString() : String(value);
+  }
+
+  // Imports a CSV in the same layout as exportPatientDataCsv. Rows are grouped
+  // into patients (a row with any patient-level column filled starts a new
+  // one) and every patient goes through createPatient. If that fails, the
+  // patient and all of its rows are skipped and the import continues with the
+  // next patient. Record-level failures (history, family history, seizure,
+  // Tourette) are reported per row without dropping the patient.
   async importCsvData(
     doctorId: number,
     fileBuffer: Buffer,
   ): Promise<ImportCsvResponseDto> {
-    const lines = fileBuffer
-      .toString('utf8')
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0);
-
-    if (lines.length < 2) {
-      return {
-        imported: 0,
-        skipped: 0,
-        errors: [{ row: 0, reason: 'CSV file is empty or has no data rows' }],
-      };
-    }
-
-    const doctor = await this.findUserById(doctorId);
-
-    // Skip header row
-    const dataRows = lines.slice(1);
     const result = new ImportCsvResponseDto();
     result.imported = 0;
     result.skipped = 0;
     result.errors = [];
 
-    let currentPatient: Patient | null = null;
+    const records = this.parseCsvRecords(fileBuffer.toString('utf8'));
+    if (records.length < 2) {
+      result.errors.push({
+        row: 0,
+        reason: 'CSV file is empty or has no data rows',
+      });
+      return result;
+    }
 
-    for (const [i, row] of dataRows.entries()) {
-      const rowNum = i + 2;
-      const fields = this.parseCsvRow(row);
+    const [headerRecord, ...dataRecords] = records;
+    const columnIndex = this.mapCsvHeader(headerRecord.cols);
+    if (!columnIndex) {
+      result.errors.push({
+        row: headerRecord.line,
+        reason:
+          'CSV header does not match the patient export format (no known columns found)',
+      });
+      return result;
+    }
 
-      if (fields.notes) {
-        currentPatient = await this.savePatientFromRow(
-          doctor,
-          rowNum,
-          fields,
-          result,
+    const patientBlocks: ParsedCsvRecord[][] = [];
+    for (const record of dataRecords) {
+      const fields = this.toParsedCsvRow(record.cols, columnIndex);
+      const parsed: ParsedCsvRecord = { line: record.line, fields };
+
+      if (FIRST_ROW_PATIENT_DATA.some((key) => fields[key])) {
+        patientBlocks.push([parsed]);
+      } else if (patientBlocks.length > 0) {
+        patientBlocks[patientBlocks.length - 1].push(parsed);
+      } else {
+        result.skipped++;
+        result.errors.push({
+          row: record.line,
+          reason:
+            'Row skipped: no active patient context (patient columns are empty)',
+        });
+        this.logger.warn(
+          `CSV import by doctor ${doctorId}: row ${record.line} skipped, it does not belong to any patient`,
         );
       }
+    }
 
-      if (!currentPatient) {
-        if (!fields.notes) {
-          result.errors.push({
-            row: rowNum,
-            reason:
-              'Row skipped: no active patient context (notes column is empty)',
-          });
-          result.skipped++;
-        }
-        continue;
-      }
-
-      if (fields.disorder) {
-        await this.saveMedicalHistoryFromRow(
-          currentPatient.id,
-          rowNum,
-          fields,
-          result,
-        );
-      }
-
-      if (fields.familyDisease && fields.relation) {
-        await this.saveFamilyHistoryFromRow(
-          currentPatient.id,
-          rowNum,
-          fields,
-          result,
-        );
-      }
+    for (const block of patientBlocks) {
+      await this.importPatientFromCsv(doctorId, block, result);
     }
 
     this.logger.info(
-      `CSV import by doctor ${doctorId}: ${result.imported} patients imported, ${result.skipped} rows skipped, ${result.errors.length} errors`,
+      `CSV import by doctor ${doctorId}: ${result.imported} patients imported, ${result.skipped} skipped`,
     );
+    if (result.errors.length > 0) {
+      this.logger.error(
+        `Errors during the CSV import by doctor ${doctorId}: ${JSON.stringify(result.errors)}`,
+      );
+    }
     return result;
   }
 
-  private parseCsvRow(line: string) {
-    const cols = this.parseCsvLine(line);
+  private async importPatientFromCsv(
+    doctorId: number,
+    block: ParsedCsvRecord[],
+    result: ImportCsvResponseDto,
+  ): Promise<void> {
+    const first = block[0];
+    const lastLine = block[block.length - 1].line;
+    const seizureRows = block.filter(({ fields }) =>
+      this.hasSeizureData(fields),
+    );
+
+    let patient: Patient;
+    try {
+      // The CSV has no date of birth, only the age.
+      patient = await this.createPatient(
+        doctorId,
+        {
+          name: first.fields.name,
+          gender: first.fields.gender,
+          notes: first.fields.notes,
+          seizureLog: seizureRows[0]
+            ? this.toSeizureLogDto(seizureRows[0].fields)
+            : undefined,
+        },
+        {
+          age: first.fields.age
+            ? this.parseCsvNumber(first.fields.age)
+            : undefined,
+        },
+      );
+    } catch (err) {
+      const reason = `Failed to create patient: ${(err as Error).message}`;
+      result.skipped++;
+      result.errors.push({ row: first.line, reason });
+      // Row numbers only - patient names must not end up in logs.
+      this.logger.warn(
+        `CSV import by doctor ${doctorId}: skipped patient on rows ${first.line}-${lastLine} (${block.length} rows). ${reason}`,
+      );
+      return;
+    }
+    result.imported++;
+
+    const recordErrors: CsvImportErrorDto[] = [];
+    const tryImport = async (
+      line: number,
+      what: string,
+      action: () => Promise<unknown>,
+    ) => {
+      try {
+        await action();
+      } catch (err) {
+        recordErrors.push({
+          row: line,
+          reason: `Failed to import ${what}: ${(err as Error).message}`,
+        });
+      }
+    };
+
+    for (const { line, fields } of block) {
+      if (fields.disorder) {
+        await tryImport(
+          line,
+          `medical history (disorder: ${fields.disorder})`,
+          () =>
+            this.addPatientHistory(doctorId, {
+              patientId: patient.id,
+              disorder: fields.disorder,
+              description: fields.description,
+              diagnosisDate: fields.diagnosisDate,
+              severity: fields.medSeverity,
+              medications: fields.medications,
+            }),
+        );
+      }
+
+      if (fields.familyDiseaseType || fields.familyRelation) {
+        await tryImport(
+          line,
+          `family history (disease: ${fields.familyDiseaseType})`,
+          () =>
+            this.addFamilyHistory(doctorId, {
+              patientId: patient.id,
+              diseaseType: fields.familyDiseaseType as DiseaseType,
+              relation: fields.familyRelation,
+              severity: fields.familySeverity,
+              notes: fields.familyNotes,
+            }),
+        );
+      }
+
+      // The first seizure log was already saved by createPatient.
+      if (this.hasSeizureData(fields) && line !== seizureRows[0].line) {
+        await tryImport(line, 'seizure log', () =>
+          this.addSeizureLog(doctorId, {
+            patientId: patient.id,
+            ...this.toSeizureLogDto(fields),
+          }),
+        );
+      }
+
+      if (fields.tycType) {
+        await tryImport(line, 'Tourette syndrome record', () =>
+          this.createTouretteSyndrome(doctorId, patient.id, {
+            tycType: this.fromCsvEnumLabel(fields.tycType) as TycType,
+            severityScale: this.parseCsvNumber(fields.touretteSeverityScale),
+            premonitoryUrgeLevel: this.parseCsvNumber(fields.touretteUrgeLevel),
+            triggers: this.parseCsvEnumList(
+              fields.touretteTriggers,
+            ) as TouretteTrigger[],
+            medicationTaken: fields.touretteMedication || undefined,
+          }),
+        );
+      }
+    }
+
+    if (recordErrors.length > 0) {
+      result.errors.push(...recordErrors);
+      this.logger.warn(
+        `CSV import by doctor ${doctorId}: patient ${patient.id} imported, but ${recordErrors.length} of its records failed (rows ${recordErrors.map((e) => e.row).join(', ')})`,
+      );
+    }
+  }
+
+  private hasSeizureData(fields: ParsedCsvRow): boolean {
+    return Boolean(fields.onsetVector || fields.ictusStart || fields.ictusEnd);
+  }
+
+  private toSeizureLogDto(
+    fields: ParsedCsvRow,
+  ): Omit<CreateSeizureLogDto, 'patientId'> {
     return {
-      notes: cols[0] ?? '',
-      disorder: cols[3] ?? '',
-      description: cols[4] ?? '',
-      diagnosisDate: cols[5] ?? '',
-      severity: cols[6] ?? '',
-      medications: cols[7] ?? '',
-      familyDisease: cols[9] ?? '',
-      relation: cols[10] ?? '',
-      familySeverity: cols[11] ?? '',
-      familyNotes: cols[12] ?? '',
+      onsetVector: this.fromCsvEnumLabel(fields.onsetVector) as OnsetVector,
+      motorFeatures: this.parseCsvEnumList(
+        fields.motorFeatures,
+      ) as MotorFeature[],
+      ictusStart: fields.ictusStart,
+      ictusEnd: fields.ictusEnd,
+      postictalDurationMinutes: fields.postictalDuration
+        ? this.parseCsvNumber(fields.postictalDuration)
+        : undefined,
+      triggers: this.parseCsvEnumList(fields.triggers) as SeizureTrigger[],
     };
   }
 
-  private async savePatientFromRow(
-    doctor: User,
-    rowNum: number,
-    fields: ReturnType<PatientsService['parseCsvRow']>,
-    result: ImportCsvResponseDto,
-  ): Promise<Patient | null> {
-    try {
-      const patient = new Patient();
-      patient.doctor = doctor;
-      patient.notes = fields.notes;
-      const saved = await this.patientRepository.save(patient);
-      result.imported++;
-      return saved;
-    } catch (err) {
-      result.skipped++;
-      result.errors.push({
-        row: rowNum,
-        reason: `Failed to create patient: ${(err as Error).message}`,
-      });
-      return null; // todo throw an error
-    }
+  // The export writes enum values in title case ("Sleep Deprivation"); turn
+  // them back into enum values ("SLEEP_DEPRIVATION"). Raw enum values pass
+  // through unchanged.
+  private fromCsvEnumLabel(label: string): string {
+    return label.trim().toUpperCase().replace(/\s+/g, '_');
   }
 
-  private async saveMedicalHistoryFromRow(
-    patientId: number,
-    rowNum: number,
-    fields: ReturnType<PatientsService['parseCsvRow']>,
-    result: ImportCsvResponseDto,
-  ): Promise<void> {
-    try {
-      const history = new PatientHistory();
-      history.patientId = patientId;
-      history.disorder = fields.disorder;
-      history.description = fields.description || '';
-      history.diagnosisDate = fields.diagnosisDate || null;
-      history.severity = fields.severity || 'moderate';
-      history.medications = fields.medications || '';
-      await this.patientHistoryRepository.save(history);
-    } catch (err) {
-      result.errors.push({
-        row: rowNum,
-        reason: `Failed to import medical history (disorder: ${fields.disorder}): ${(err as Error).message}`,
-      });
-    }
+  private parseCsvEnumList(value: string): string[] {
+    return value
+      .split(',')
+      .map((v) => v.trim())
+      .filter((v) => v.length > 0)
+      .map((v) => this.fromCsvEnumLabel(v));
   }
 
-  private async saveFamilyHistoryFromRow(
-    patientId: number,
-    rowNum: number,
-    fields: ReturnType<PatientsService['parseCsvRow']>,
-    result: ImportCsvResponseDto,
-  ): Promise<void> {
-    try {
-      const fh = new FamilyHistory();
-      fh.patientId = patientId;
-      fh.diseaseType = fields.familyDisease as DiseaseType;
-      fh.relation = fields.relation;
-      fh.severity = fields.familySeverity || 'moderate';
-      fh.notes = fields.familyNotes || '';
-      await this.familyHistoryRepository.save(fh);
-    } catch (err) {
-      result.errors.push({
-        row: rowNum,
-        reason: `Failed to import family history (disease: ${fields.familyDisease}): ${(err as Error).message}`,
-      });
+  private parseCsvNumber(value: string): number {
+    return value.trim() === '' ? NaN : Number(value);
+  }
+
+  // Returns column key -> index in the file, or null when none of the known
+  // headers is present.
+  private mapCsvHeader(
+    headerCols: string[],
+  ): Partial<Record<PatientCsvColumn, number>> | null {
+    const normalized = headerCols.map((h) =>
+      h
+        .replace(/^\uFEFF/, '')
+        .trim()
+        .toLowerCase(),
+    );
+    const index: Partial<Record<PatientCsvColumn, number>> = {};
+    let found = 0;
+    for (const key of PATIENT_CSV_COLUMN_KEYS) {
+      const i = normalized.indexOf(PATIENT_CSV_COLUMNS[key].toLowerCase());
+      if (i !== -1) {
+        index[key] = i;
+        found++;
+      }
     }
+    return found > 0 ? index : null;
+  }
+
+  private toParsedCsvRow(
+    cols: string[],
+    columnIndex: Partial<Record<PatientCsvColumn, number>>,
+  ): ParsedCsvRow {
+    const row = {} as ParsedCsvRow;
+    for (const key of PATIENT_CSV_COLUMN_KEYS) {
+      const i = columnIndex[key];
+      row[key] = i === undefined ? '' : (cols[i] ?? '').trim();
+    }
+    return row;
+  }
+
+  // Parses the whole file at once so quoted values may contain commas, escaped
+  // quotes ("") and line breaks, exactly as checkCsvFieldOrEscape writes them.
+  // Blank lines are dropped; `line` is where each record starts.
+  private parseCsvRecords(text: string): { line: number; cols: string[] }[] {
+    const records: { line: number; cols: string[] }[] = [];
+    let cols: string[] = [];
+    let current = '';
+    let inQuotes = false;
+    let line = 1;
+    let recordLine = 1;
+
+    const endRecord = () => {
+      cols.push(current);
+      if (cols.some((c) => c.trim().length > 0)) {
+        records.push({ line: recordLine, cols });
+      }
+      cols = [];
+      current = '';
+    };
+
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') {
+            current += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          if (ch === '\n') line++;
+          current += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        cols.push(current);
+        current = '';
+      } else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        endRecord();
+        line++;
+        recordLine = line;
+      } else {
+        current += ch;
+      }
+    }
+    endRecord();
+    return records;
   }
 
   private parseCsvLine(line: string): string[] {
