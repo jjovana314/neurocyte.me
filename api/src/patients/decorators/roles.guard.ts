@@ -42,9 +42,7 @@ export class RolesGuard implements CanActivate {
       !userRole ||
       !requiredRoles.map((r) => r.toLowerCase()).includes(userRole)
     ) {
-      throw new ForbiddenException(
-        'Only doctors and researchers can export patient data',
-      );
+      throw new ForbiddenException('You do not have access to this resource');
     }
 
     return true;

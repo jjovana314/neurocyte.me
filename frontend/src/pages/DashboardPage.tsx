@@ -5,13 +5,16 @@ import PatientTable from '../components/PatientTable';
 import AddPatientForm from '../components/AddPatientForm';
 import ImportCsv from '../components/ImportCsv';
 import Profile from '../components/Profile';
+import UserList from '../components/UserList';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<Tab>('patients');
+  const [activeTab, setActiveTab] = useState<Tab>(
+    user?.role?.name === 'admin' ? 'users' : 'patients',
+  );
 
   function handleLogout() {
     logout();
@@ -36,6 +39,7 @@ export default function DashboardPage() {
         {activeTab === 'add-patient' && <AddPatientForm />}
         {activeTab === 'import-csv' && <ImportCsv />}
         {activeTab === 'profile' && <Profile />}
+        {activeTab === 'users' && user?.role?.name === 'admin' && <UserList currentUserId={user?.id} />}
       </main>
     </div>
   );

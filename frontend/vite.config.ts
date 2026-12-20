@@ -12,6 +12,7 @@ export default defineConfig({
       "/auth": "http://localhost:3000",
       "/patients": "http://localhost:3000",
       "/pdf": "http://localhost:3000",
+      "/user": "http://localhost:3000",
     },
   },
   build: {

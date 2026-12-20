@@ -3,6 +3,7 @@ import { StreamableFile } from '@nestjs/common';
 import { PdfExportController } from './pdf-export.controller';
 import { PatientPdfExportService } from './patient-pdf-export.service';
 import { UserService } from 'src/user/user.service';
+import { ROLES_KEY } from '../decorators/roles.decorator';
 import { JwtUser, JwtUserRole } from 'src/auth/classes/jwt-user.class';
 import { RoleEnum } from 'src/auth/enums/role.enum';
 
@@ -39,6 +40,13 @@ describe('PdfExportController', () => {
     }).compile();
 
     controller = module.get<PdfExportController>(PdfExportController);
+  });
+
+  it('does not allow admins to access patient data', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, PdfExportController)).toEqual([
+      RoleEnum.DOCTOR,
+      RoleEnum.SUPPORT_ENGINEER,
+    ]);
   });
 
   it('should be defined', () => {
