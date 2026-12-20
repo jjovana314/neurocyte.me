@@ -73,6 +73,11 @@ body {
   font-size: 13px;
   color: #666;
 }
+.topbar-role {
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+}
 
 /* ── Tab navigation ── */
 .tab-nav {
