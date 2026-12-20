@@ -8,10 +8,17 @@ import Profile from '../components/Profile';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
 
+const ROLE_LABELS: Record<string, string> = {
+  admin: 'Admin',
+  'Support Engineer': 'Support engineer',
+};
+
 export default function DashboardPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<Tab>('patients');
+
+  const roleName = user?.role?.name;
 
   function handleLogout() {
     logout();
@@ -24,6 +31,9 @@ export default function DashboardPage() {
         <span className="topbar-title">Neurocyte</span>
         <div className="topbar-right">
           <span className="topbar-user">{user?.email}</span>
+          {roleName && (
+            <span className="topbar-user topbar-role">{ROLE_LABELS[roleName] ?? roleName}</span>
+          )}
           <ThemeToggle />
           <button className="btn btn-sm" onClick={handleLogout}>Sign out</button>
         </div>
