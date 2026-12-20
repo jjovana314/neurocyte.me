@@ -90,6 +90,66 @@ describe('UserService', () => {
     });
   });
 
+  describe('findAll', () => {
+    it('returns only id, email, name and role', async () => {
+      mockUserRepository.find.mockResolvedValue([
+        {
+          id: 1,
+          email: 'a@x.io',
+          firstName: 'Ada',
+          lastName: 'King',
+          password: 'hash',
+          resetPasswordToken: 'secret',
+          role: { id: 2, name: 'Doctor' },
+        },
+      ]);
+
+      await expect(service.findAll()).resolves.toEqual([
+        { id: 1, email: 'a@x.io', name: 'Ada King', role: 'Doctor' },
+      ]);
+    });
+  });
+
+  describe('remove with patients', () => {
+    it('reports a conflict when patients still reference the user', async () => {
+      mockUserRepository.findOne.mockResolvedValue({ id: 3 });
+      mockUserRepository.remove.mockRejectedValueOnce({
+        code: 'ER_ROW_IS_REFERENCED_2',
+      });
+
+      await expect(service.remove(3)).rejects.toThrow(
+        'This user still has patients and cannot be deleted',
+      );
+    });
+  });
+
+  describe('sendPasswordResetById', () => {
+    it('emails a reset link to the user', async () => {
+      mockUserRepository.findOne.mockResolvedValue({
+        id: 3,
+        email: 'a@x.io',
+        firstName: 'Ada',
+        lastName: 'King',
+      });
+
+      await service.sendPasswordResetById(3);
+
+      expect(mockMailService.sendPasswordResetEmail).toHaveBeenCalledWith(
+        'a@x.io',
+        expect.stringContaining('token=fixed-uuid'),
+        'Ada King',
+      );
+    });
+
+    it('throws when the user does not exist', async () => {
+      mockUserRepository.findOne.mockResolvedValue(null);
+
+      await expect(service.sendPasswordResetById(3)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
   describe('findUserById', () => {
     it('looks the user up by id', async () => {
       const user = { id: 7 } as User;
@@ -98,6 +158,7 @@ describe('UserService', () => {
       expect(await service.findUserById(7)).toEqual(user);
       expect(mockUserRepository.findOne).toHaveBeenCalledWith({
         where: { id: 7 },
+        relations: ['role'],
       });
     });
   });

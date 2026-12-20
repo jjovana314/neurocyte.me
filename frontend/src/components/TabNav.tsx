@@ -1,4 +1,4 @@
-type Tab = 'patients' | 'add-patient' | 'import-csv' | 'profile';
+type Tab = 'patients' | 'add-patient' | 'import-csv' | 'users' | 'profile';
 
 interface Props {
   active: Tab;
@@ -10,15 +10,21 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'patients', label: 'Patients' },
   { id: 'add-patient', label: 'Add Patient' },
   { id: 'import-csv', label: 'Import CSV' },
+  { id: 'users', label: 'Users' },
   { id: 'profile', label: 'Profile' },
 ];
 
+const HIDDEN_FOR_SUPPORT: Tab[] = ['add-patient', 'import-csv'];
+const HIDDEN_FOR_ADMIN: Tab[] = ['patients', 'add-patient', 'import-csv'];
+
+function isHidden(tab: Tab, role?: string): boolean {
+  if (role === 'admin') return HIDDEN_FOR_ADMIN.includes(tab);
+  if (tab === 'users') return true;
+  return role === 'Support Engineer' && HIDDEN_FOR_SUPPORT.includes(tab);
+}
+
 export default function TabNav({ active, onChange, role }: Props) {
-  const hiddenForSupport = new Set(['add-patient', 'import-csv']);
-  const visibleTabs =
-    role === 'Support Engineer'
-      ? TABS.filter((tab) => !hiddenForSupport.has(tab.id))
-      : TABS;
+  const visibleTabs = TABS.filter((tab) => !isHidden(tab.id, role));
 
   return (
     <nav className="tab-nav">

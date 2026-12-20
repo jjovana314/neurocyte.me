@@ -3,6 +3,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { PatientsController } from './patients.controller';
 import { PatientsService } from './patients.service';
 import { UserService } from 'src/user/user.service';
+import { ROLES_KEY } from './decorators/roles.decorator';
 import { JwtUser, JwtUserRole } from 'src/auth/classes/jwt-user.class';
 import { MultipartFile } from 'src/common/multipart-file';
 import { RoleEnum } from 'src/auth/enums/role.enum';
@@ -60,6 +61,13 @@ describe('PatientsController', () => {
     }).compile();
 
     controller = module.get<PatientsController>(PatientsController);
+  });
+
+  it('does not allow admins to access patient data', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, PatientsController)).toEqual([
+      RoleEnum.DOCTOR,
+      RoleEnum.SUPPORT_ENGINEER,
+    ]);
   });
 
   it('should be defined', () => {

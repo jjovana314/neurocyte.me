@@ -11,10 +11,14 @@ import { AuthGuard } from '@nestjs/passport';
 import { CurrentUser } from 'src/auth/decorators/current-user.decorator';
 import { JwtUser } from 'src/auth/classes/jwt-user.class';
 import { RolesGuard } from '../decorators/roles.guard';
+import { Roles } from '../decorators/roles.decorator';
+import { RoleEnum } from 'src/auth/enums/role.enum';
 import { PatientPdfExportService } from './patient-pdf-export.service';
 
 @Controller('pdf')
-@UseGuards(AuthGuard('jwt'))
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+// Admins manage accounts and have no access to patient data.
+@Roles(RoleEnum.DOCTOR, RoleEnum.SUPPORT_ENGINEER)
 @ApiTags('pdf')
 @ApiBearerAuth('bearer')
 export class PdfExportController {
@@ -23,7 +27,6 @@ export class PdfExportController {
   ) {}
 
   @Get(':patientId/export')
-  @UseGuards(RolesGuard)
   async exportPatientPdf(
     @CurrentUser() user: JwtUser,
     @Param('patientId', ParseIntPipe) patientId: number,

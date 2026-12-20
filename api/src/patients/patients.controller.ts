@@ -21,6 +21,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from './decorators/roles.guard';
+import { Roles } from './decorators/roles.decorator';
+import { RoleEnum } from 'src/auth/enums/role.enum';
 import { PatientsService } from './patients.service';
 import {
   CreatePatientDto,
@@ -48,14 +50,15 @@ import { CreateTouretteSyndromeDto } from './dtos/create-tourette-syndrome.dto';
 import { UpdateTouretteSyndromeDto } from './dtos/update-tourette-syndrome.dto';
 
 @Controller('patients')
-@UseGuards(AuthGuard('jwt'))
+@UseGuards(AuthGuard('jwt'), RolesGuard)
+// Admins manage accounts and have no access to patient data.
+@Roles(RoleEnum.DOCTOR, RoleEnum.SUPPORT_ENGINEER)
 @ApiTags('patients')
 @ApiBearerAuth('bearer')
 export class PatientsController {
   constructor(private readonly patientsService: PatientsService) {}
 
   @Post()
-  @UseGuards(RolesGuard)
   @HttpCode(HttpStatus.CREATED)
   async createPatient(
     @CurrentUser() user: JwtUser,
@@ -65,7 +68,6 @@ export class PatientsController {
   }
 
   @Get('export/csv')
-  @UseGuards(RolesGuard)
   @Header('Content-Type', 'text/csv')
   @Header('Content-Disposition', 'attachment; filename="patient_export.csv"')
   async exportCsv(@CurrentUser() user: JwtUser): Promise<string> {
@@ -74,7 +76,6 @@ export class PatientsController {
 
   @Post('import/csv')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(RolesGuard)
   @UseInterceptors(FileInterceptor('file'))
   async importCsv(
     @CurrentUser() user: JwtUser,

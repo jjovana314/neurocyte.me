@@ -7,6 +7,13 @@ export interface Roles {
   roles: Role[];
 }
 
+export interface UserSummary {
+  id: number;
+  email: string;
+  name: string;
+  role: string | null;
+}
+
 export interface JwtPayload {
   id: number;
   email: string;

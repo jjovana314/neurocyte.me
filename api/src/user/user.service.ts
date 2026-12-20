@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -12,6 +13,7 @@ import { Raw, Repository } from 'typeorm';
 import { config } from '../config/config';
 import { MailService } from './mail.service';
 import { RoleEnum } from 'src/auth/enums/role.enum';
+import { UserSummaryDto } from './dtos/user-summary.dto';
 
 @Injectable()
 export class UserService {
@@ -28,7 +30,10 @@ export class UserService {
   }
 
   async findUserById(id: number): Promise<User | null> {
-    return await this.userRepository.findOne({ where: { id } });
+    return await this.userRepository.findOne({
+      where: { id },
+      relations: ['role'],
+    });
   }
 
   async validateUser(email: string, password: string): Promise<User | null> {
@@ -59,12 +64,38 @@ export class UserService {
     return await this.userRepository.save(newUser);
   }
 
+  // Returns only the fields the admin screen needs, never password hashes or
+  // reset/deactivation tokens.
+  async findAll(): Promise<UserSummaryDto[]> {
+    const users = await this.userRepository.find({
+      relations: ['role'],
+      order: { id: 'ASC' },
+    });
+    return users.map(({ id, email, firstName, lastName, role }) => ({
+      id,
+      email,
+      name: `${firstName} ${lastName}`,
+      role: role?.name ?? null,
+    }));
+  }
+
   async remove(id: number): Promise<User> {
     const user = await this.userRepository.findOne({ where: { id } });
     if (!user) {
       throw new NotFoundException(`User with id ${id} not found`);
     }
-    return this.userRepository.remove(user);
+    try {
+      return await this.userRepository.remove(user);
+    } catch (error) {
+      // patient.doctorId references the user; patient records are never
+      // removed along with an account.
+      if (error?.code === 'ER_ROW_IS_REFERENCED_2') {
+        throw new ConflictException(
+          'This user still has patients and cannot be deleted',
+        );
+      }
+      throw error;
+    }
   }
 
   async requestDeactivation(userId: number): Promise<void> {
@@ -113,6 +144,18 @@ export class UserService {
     // Always return silently to avoid revealing whether the email exists
     if (!user) return;
 
+    await this.issuePasswordReset(user);
+  }
+
+  async sendPasswordResetById(id: number): Promise<void> {
+    const user = await this.userRepository.findOne({ where: { id } });
+    if (!user) {
+      throw new NotFoundException(`User with id ${id} not found`);
+    }
+    await this.issuePasswordReset(user);
+  }
+
+  private async issuePasswordReset(user: User): Promise<void> {
     const token = randomUUID();
     user.resetPasswordToken = token;
     user.resetPasswordExpires = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
